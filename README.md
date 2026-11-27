@@ -1,8 +1,6 @@
 # AntiUAV RGBT Tracking
 
-This project extends the **PyTracking** single-modal tracking framework with **pyTrackBridge**, a non-intrusive monkey-patch layer that enables multi-modal (IR + RGB) object tracking. Our work **OCTA-SOT** (Accepted by ECCV 2026) — Online Cross-Modal Trajectory Adjustment for RGBT Anti-UAV Single Object Tracking under Spatio-Temporal Misalignment — is fully integrated.
-
-> ⚠️ **Note:** The OCTA-SOT tracker code is currently being organized and will be updated soon. Stay tuned!
+This repository builds on **pyTrackBridge**, a non-intrusive multi-modal (infrared + visible) extension of **PyTracking**, and currently includes **OCTA-SOT** — *Online Cross-Modal Trajectory Adjustment for RGBT Anti-UAV Single Object Tracking under Spatio-Temporal Misalignment* (ECCV 2026). New trackers can be added on top of the framework.
 
 ## 🏗️ Architecture
 
@@ -20,9 +18,53 @@ This project extends the **PyTracking** single-modal tracking framework with **p
 └──────────────────────────────────────────────────────┘
 ```
 
-- 🔷 **PyTracking** — Implementations & pretrained models for ATOM, DiMP, PrDiMP, KYS, LWL, KeepTrack, ToMP, RTS, TaMOs, and more
-- 🔶 **pyTrackBridge** — Non-intrusive runtime monkey-patch layer for dual-modal (visible + infrared + event) inputs
-- 🏅 **OCTA-SOT** (ECCV 2026) — Multi-modal cooperative tracker with cross-modal alignment & Kalman filter fusion
+- 🔷 **PyTracking** — single-modal tracking framework (ATOM, DiMP, PrDiMP, KYS, LWL, KeepTrack, ToMP, RTS, TaMOs, ...)
+- 🔶 **pyTrackBridge** — non-intrusive runtime extension layer for dual-modal (infrared + visible) inputs
+- 🏅 **OCTA-SOT** (ECCV 2026) — multi-modal tracker built on pyTrackBridge, using cross-modal alignment and Kalman-filter fusion
+
+---
+
+## 🧩 Framework: pyTrackBridge
+
+pyTrackBridge is a non-intrusive multi-modal extension layer for PyTracking. Its design follows four principles:
+
+- **Non-intrusive** — PyTracking's source is never modified; every change is applied at runtime.
+- **Minimal** — an experiment is a short config file; no registry or boilerplate.
+- **Transparent** — every replacement point is declared explicitly in the config's `call_tree_text`.
+- **Flat** — no inheritance hierarchy; templates, adapters and trackers are imported and used directly.
+
+An experiment is launched from the `pyTrackBridge/` directory with:
+
+```bash
+python rig.py <config.py>
+```
+
+where `<config.py>` is the experiment config (for example, `script/OCTA_SOT.0.1.py`).
+
+### How runtime replacement works
+
+1. `rig.py` loads an experiment config.
+2. It reads `call_tree_text`, a list of rules such as:
+   ```text
+   pytracking.evaluation.tracker @ Tracker._read_image -> read_image
+   ```
+3. Each rule monkey-patches the target function at runtime; the original is kept as `<name>_old`, so it can be restored or chained.
+4. The patched PyTracking experiment is launched through `target_script` / `script_args`.
+
+### What an experiment config defines
+
+- `get_tracker_list()` — tracker setup and mode (`combin`, `function`, `params`).
+- `get_sequence_list()` — the dataset adapter.
+- The included template (`core/*.py`) provides `target_script`, `script_args` and the replacement list.
+
+### Extension points
+
+- `core/` — templates bundling a replacement set and run settings.
+- `dataset/` — dataset adapters returning paired infrared/visible sequences.
+- `tracker/` — multi-modal trackers; OCTA-SOT currently lives here.
+- `script/` — experiment configs.
+
+Batch evaluation is also patched: `run_dataset` supports multi-process execution, and each child process re-applies the same replacement set through `rig.main(..., loadCache=True)`.
 
 ---
 
@@ -30,30 +72,32 @@ This project extends the **PyTracking** single-modal tracking framework with **p
 
 **OCTA-SOT** (Online Cross-Modal Trajectory Adjustment for RGBT Anti-UAV Single Object Tracking under Spatio-Temporal Misalignment) tackles robust RGBT anti-UAV tracking under realistic spatio-temporal misalignment between sensors — a previously unaddressed problem that existing multi-modal trackers overlook by assuming perfectly calibrated inputs.
 
+<p align="center">
+  <img src="meta/method/OCTA/Challenges.png" alt="Challenges in RGBT anti-UAV tracking" width="100%">
+</p>
+
 OCTA-SOT is a **training-free, plug-and-play** online adjustment module that can be applied to any off-the-shelf single-modal tracker without retraining. It maintains per-modality trajectory history and reliability, calibrates cross-modal mappings via a Kalman-driven mechanism, and adaptively adjusts degraded tracker states to produce robust final outputs.
 
-<!-- TODO: insert overview figure -->
+<p align="center">
+  <img src="meta/method/OCTA/overview.png" alt="OCTA-SOT overview" width="100%">
+</p>
 
 On the Anti-UAV300 dataset, OCTA-SOT boosts the DiMP tracker by **+9.3% AUC, +12.9% Precision, and +11.9% Normalized Precision**, surpassing state-of-the-art methods.
 
-> Accepted by ECCV 2026. *(citation details pending update)*
+> Accepted by ECCV 2026.
 
 ---
 
 ## ⚙️ Setup
 
-### 🔧 Step 1: Install PyTracking + LTR
+### 🔧 Step 1: Dependencies and local config
 
-Follow the original PyTracking setup first:
+This repository already contains the PyTracking and LTR code. Install the dependencies required by PyTracking, or follow the original environment setup in the upstream repository:
 
-```bash
-git clone https://github.com/visionml/pytracking.git
-cd pytracking
-git submodule update --init
-bash install.sh <conda_install_path> pytracking
-```
+- [visionml/pytracking](https://github.com/visionml/pytracking)
+- Upstream `INSTALL.md` / `install.sh`
 
-Verify that the following local config files are generated after installation:
+Verify that the following local config files exist (generate them if needed):
 
 - `pytracking/evaluation/local.py` — dataset paths, network weights path, results path
 - `ltr/admin/local.py` — training workspace, pretrained networks path
@@ -68,11 +112,31 @@ from ltr.admin.environment import create_default_local_file
 create_default_local_file()
 ```
 
-### ⬇️ Step 2: Download Pretrained Models
+### ⬇️ Step 2: Place tracker weights
 
-Download tracker weights from [MODEL_ZOO.md](MODEL_ZOO.md) and place them under `pytracking/networks/`.
+General PyTracking checkpoints are listed in the upstream [MODEL_ZOO.md](https://github.com/visionml/pytracking/blob/master/MODEL_ZOO.md). OCTA-SOT uses two fine-tuned DiMP50 checkpoints (not part of the upstream model zoo), distributed as a single archive on [Google Drive](https://drive.google.com/file/d/1XT6P6I1QALCEuDtAhMKNLLUedxchnyZr/view?usp=sharing). Extract the archive and place the two checkpoint folders as follows:
 
-### 🔌 Step 3: pyTrackBridge
+- `pytracking/networks/dimp50_uav300infrared/DiMPnet_ep0015.pth.tar`
+- `pytracking/networks/dimp50_uav300visible/DiMPnet_ep0015.pth.tar`
+
+### 🗂️ Step 3: Dataset
+
+The original data comes from [ZhaoJ9014/Anti-UAV](https://github.com/ZhaoJ9014/Anti-UAV). For OCTA-SOT it is prepared as follows:
+
+1. Resize the infrared and visible frames to 960×540.
+2. Split the data into train/val/test; the split lists are in `meta/AntiUAV300/`.
+3. Extract the videos into per-frame images.
+
+No other preprocessing is applied; annotations are used as provided. Set `uav300_path` in `pyTrackBridge/script/OCTA_SOT.0.1.py` to the dataset root. The expected layout is:
+
+```
+<root>/<split>/<sequence>/infrared/{frame}.jpg
+<root>/<split>/<sequence>/visible/{frame}.jpg
+<root>/<split>/<sequence>/infrared.json
+<root>/<split>/<sequence>/visible.json
+```
+
+### 🔌 Step 4: pyTrackBridge
 
 No additional dependencies are required. Multi-modal datasets (MMMUAV, Anti-UAV300, etc.) need to be downloaded separately and their paths configured in the experiment scripts.
 
@@ -85,11 +149,11 @@ No additional dependencies are required. Multi-modal datasets (MMMUAV, Anti-UAV3
 ```bash
 cd pyTrackBridge
 
-# Basic dual-modal tracking (dual DiMP)
-python rig.py script/combin_test.py
+# General form: <config.py> is an experiment config
+python rig.py <config.py>
 
 # Run OCTA-SOT
-python rig.py script/OCTA_STO.0.1.py
+python rig.py script/OCTA_SOT.0.1.py
 ```
 
 ### 🏠 Single-modal tracking (original PyTracking)
@@ -141,7 +205,7 @@ def get_sequence_list():
 ## 📂 Directory Structure
 
 ```
-pytracking-master/
+AntiUAV_RGBT_Tracking/
 ├── pytracking/            # Single-modal tracking inference & evaluation
 │   ├── tracker/           #   Tracker implementations (ATOM, DiMP, ToMP, ...)
 │   ├── evaluation/        #   Dataset interfaces & evaluation tools
@@ -156,11 +220,7 @@ pytracking-master/
 │   ├── core/              #   Templates & replacement rules
 │   ├── tracker/           #   Multi-modal trackers (includes OCTA-SOT)
 │   ├── dataset/           #   Multi-modal dataset adapters
-│   ├── paramer/           #   Custom parameter files
 │   └── script/            #   Experiment config files
-├── install.sh
-├── INSTALL.md
-├── MODEL_ZOO.md           # Pretrained models & benchmark results
 └── README.md
 ```
 
@@ -168,11 +228,20 @@ pytracking-master/
 
 ## 📖 Citation
 
-For the original PyTracking framework and trackers (ATOM, DiMP, PrDiMP, KYS, LWL, KeepTrack, ToMP, RTS, TaMOs), please refer to the corresponding papers listed in [MODEL_ZOO.md](MODEL_ZOO.md).
+For the original PyTracking framework and trackers (ATOM, DiMP, PrDiMP, KYS, LWL, KeepTrack, ToMP, RTS, TaMOs), please refer to the corresponding papers listed in the upstream [MODEL_ZOO.md](https://github.com/visionml/pytracking/blob/master/MODEL_ZOO.md).
 
 For OCTA-SOT and the pyTrackBridge multi-modal extension, please cite:
 
-> *OCTA-SOT: Online Cross-Modal Trajectory Adjustment for RGBT Anti-UAV Single Object Tracking under Spatio-Temporal Misalignment*. Accepted by ECCV 2026. *(citation details pending update)*
+```bibtex
+@inproceedings{liu2026octa,
+  title={OCTA-SOT: Online Cross-modal Trajectory Adjustment for RGBT Anti-UAV Single Object Tracking Under Spatio-Temporal Misalignment},
+  author={Liu, Xiaokang and Jia, Qi and Wang, Jinrui and Li, Chengzhou and Liu, Yu and Wang, Weimin},
+  booktitle={European Conference on Computer Vision},
+  pages={306--323},
+  year={2026},
+  organization={Springer}
+}
+```
 
 ---
 

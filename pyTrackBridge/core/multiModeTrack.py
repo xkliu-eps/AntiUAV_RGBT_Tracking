@@ -35,6 +35,7 @@ import cv2 as cv
 from pytracking.tracker.base import BaseTracker
 from _collections import OrderedDict
 import time, tempfile, subprocess, importlib, pickle
+import cloudpickle
 import numpy as np
 from itertools import product
 from concurrent.futures import ThreadPoolExecutor
@@ -76,6 +77,9 @@ def uav_test():
 
     return trackers, SequenceList
 
+    # return trackers, dataset.get_sequence_list()[ 41, 48]
+    # return trackers, dataset.get_sequence_list()[21, 2, 31, 12, 2, 6, 60, 6, 21, 12, 70,
+    # 2, 7, 19, 22, 21, 41, 48, 50, 56, 59, 62, 64, 68, 70, 73, 75, 78, 80, 82, 84, 86, 91, 108, 128]
 
 
 def construct_init_data(self, init_data):
@@ -416,9 +420,27 @@ def run_dataset(dataset, trackers, debug=False, threads=0, visdom_info=None):
         param_list = [(seq, tracker_info, debug, visdom_info) for seq, tracker_info in product(dataset, trackers)]
         pkl_https = []
         for i, args in enumerate(param_list):
-            param_cache[str(i)] = pickle.dumps(args)
+            param_cache[str(i)] = cloudpickle.dumps(args)
             pkl_https.append(f"http://127.0.0.1:{http_port}/{i}")
         with ThreadPoolExecutor(max_workers=threads) as pool:
             pool.map(run_one, pkl_https)
 
+        # file_tag = os.path.basename(__file__).replace('.py', '')
+        # print(file_tag)
+        # param_list = [(seq, tracker_info, debug, visdom_info) for seq, tracker_info in product(dataset, trackers)]
+        # tmp_dir = os.path.join(tempfile.gettempdir(), "temp_argv")
+        # os.makedirs(tmp_dir, exist_ok=True)
+        # pkl_files = []
+        # for i, args in enumerate(param_list):
+        #     p = os.path.join(tmp_dir, f"{file_tag}_{i}.pkl")
+        #     with open(p, "wb") as f:
+        #         pickle.dump(args, f)
+        #     pkl_files.append(p)
+        # with ThreadPoolExecutor(max_workers=threads) as pool:
+        #     pool.map(run_one, pkl_files)
+        # for p in pkl_files:
+        #     try:
+        #         os.remove(p)
+        #     except:
+        #         pass
     print('Done')
